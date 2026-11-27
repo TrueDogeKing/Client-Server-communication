@@ -19,4 +19,8 @@ public class FileLogger {
             System.out.println("Failed to write to " + logFileName + ".");
         }
     }
+
+    public String getLogFileName() {
+        return logFileName;
+    }
 }

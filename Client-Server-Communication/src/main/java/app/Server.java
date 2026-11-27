@@ -1,5 +1,6 @@
 package app;
 
+import app.repository.UserRepository;
 import app.util.FileLogger;
 import app.util.PasswordHasher;
 
@@ -34,6 +35,8 @@ public class Server implements Runnable{
     // Offline users
     private java.util.Map<String, List<String>> offlineMessages = new java.util.concurrent.ConcurrentHashMap<>();
 
+    // User Repository
+    private final UserRepository userRepository;
 
     // Working server
     private boolean working;
@@ -41,9 +44,14 @@ public class Server implements Runnable{
     // Thread pool of connections
     private ExecutorService pool;
 
-    public Server(){
+    public Server() {
+        this(new app.repository.FileUserRepository("users.txt", new FileLogger("server.log")));
+    }
+
+    public Server(UserRepository userRepository){
         connections = new CopyOnWriteArrayList<>();
         working = true;
+        this.userRepository = userRepository;
     }
 
     private void startConsoleListener() {
@@ -65,7 +73,6 @@ public class Server implements Runnable{
         consoleThread.start();
     }
 
-
     // Sending message to all connections
     public void broadcast(String message){
         for(ConnectionHandler connection : connections){
@@ -75,11 +82,9 @@ public class Server implements Runnable{
         }
     }
 
-
     @Override
     public void run() {
         try {
-
             // Setting server on port
             server = new ServerSocket(12345);
             logger.log("Server started on port 12345");
@@ -97,8 +102,6 @@ public class Server implements Runnable{
                 connections.add(handler);
                 pool.execute(handler);
             }
-
-
         } catch (IOException e) {
             shutdown();
         }
@@ -239,12 +242,12 @@ public class Server implements Runnable{
             if (messageSplit.length == 2){
                 String newNick = messageSplit[1];
 
-                if (userExists(newNick)) {
+                if (userRepository.userExists(newNick)) {
                     sendMessage("This nickname is already taken.");
                     return;
                 }
 
-                if (updateNicknameInFile(nickName, newNick)) {
+                if (userRepository.updateUsername(nickName, newNick)) {
                     broadcast(nickName + " changed their nickname to " + newNick);
                     logger.log(nickName + " changed their nickname to " + newNick);
                     sendMessage("You successfully changed your nickname to " + newNick);
@@ -257,46 +260,6 @@ public class Server implements Runnable{
                 logger.log(nickName + " failed to change nickname!");
             }
         }
-
-        private boolean updateNicknameInFile(String oldNick, String newNick) {
-            try {
-                java.io.File file = new java.io.File("users.txt");
-                java.util.List<String> lines = new java.util.ArrayList<>();
-                String password = null;
-
-                // Read users
-                try (BufferedReader reader = new BufferedReader(new java.io.FileReader(file))) {
-                    String line;
-                    while ((line = reader.readLine()) != null) {
-                        String[] parts = line.split(":");
-                        if (parts[0].equals(oldNick)) {
-                            password = parts[1]; // Save password
-                            continue; // Skip old line
-                        }
-                        lines.add(line);
-                    }
-                }
-
-                // If not found, return false
-                if (password == null) return false;
-
-                // Add new nickname with same password
-                lines.add(newNick + ":" + password);
-
-                // Write back all lines
-                try (PrintWriter writer = new PrintWriter(new java.io.FileWriter(file))) {
-                    for (String l : lines) writer.println(l);
-                }
-
-                return true;
-
-            } catch (IOException e) {
-                logger.log("Error updating nickname in file: " + e.getMessage());
-                return false;
-            }
-        }
-
-
 
         private void listUsers(){
             // Start building message
@@ -350,7 +313,7 @@ public class Server implements Runnable{
                 }
             }
 
-            if (userExists(targetNick) && !found) {
+            if (userRepository.userExists(targetNick) && !found) {
                 // User is offline, store message
                 offlineMessages.putIfAbsent(targetNick, new java.util.ArrayList<>());
                 offlineMessages.get(targetNick).add("[PM from " + nickName + "] " + privateMsg);
@@ -374,7 +337,7 @@ public class Server implements Runnable{
                         String plainPassword = in.readLine();
                         String hashedPassword = passwordUtils.hash(plainPassword);
 
-                        if (validateLogin(username, hashedPassword)) {
+                        if (userRepository.validateLogin(username, hashedPassword)) {
                             nickName = username;
                             out.println("Login successful! Welcome, " + nickName);
                             logger.log(nickName + " logged in.");
@@ -390,7 +353,7 @@ public class Server implements Runnable{
                         String plainPassword = in.readLine();
                         String hashedPassword = passwordUtils.hash(plainPassword);
 
-                        if (registerUser(username, hashedPassword)) {
+                        if (userRepository.registerUser(username, hashedPassword)) {
                             nickName = username;
                             out.println("Registration successful! Welcome, " + nickName);
                             logger.log(nickName + " registered and joined.");
@@ -413,50 +376,15 @@ public class Server implements Runnable{
 
     }
 
-    private boolean userExists(String username) {
-        try (BufferedReader reader = new BufferedReader(new java.io.FileReader("users.txt"))) {
-            String line;
-            while ((line = reader.readLine()) != null) {
-                String[] parts = line.split(":");
-                if (parts[0].equals(username)) return true;
-            }
-        } catch (IOException e) {
-            logger.log("Error checking if user exists.");
-        }
-        return false;
-    }
 
-    private boolean registerUser(String username, String password) {
-        if (userExists(username)) return false;
 
-        try (PrintWriter writer = new PrintWriter(new java.io.FileWriter("users.txt", true))) {
-            writer.println(username + ":" + password);
-            return true;
-        } catch (IOException e) {
-            logger.log("Error registering user.");
-            return false;
-        }
-    }
-
-    private boolean validateLogin(String username, String password) {
-        try (BufferedReader reader = new BufferedReader(new java.io.FileReader("users.txt"))) {
-            String line;
-            while ((line = reader.readLine()) != null) {
-                String[] parts = line.split(":");
-                if (parts[0].equals(username) && parts[1].equals(password)) {
-                    return true;
-                }
-            }
-        } catch (IOException e) {
-            logger.log("Error validating login.");
-        }
-        return false;
-    }
 
     // Running server
     public static void main(String[] args) {
 
-        Server server = new Server();
+        FileLogger logger = new FileLogger("server.log");
+        UserRepository repo = new app.repository.FileUserRepository("users.txt", logger);
+        Server server = new Server(repo);
         server.run();
         
     }
