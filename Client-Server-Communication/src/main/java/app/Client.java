@@ -1,5 +1,7 @@
 package app;
 
+import app.util.FileLogger;
+
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
@@ -13,6 +15,7 @@ public class Client implements Runnable{
     private BufferedReader in;
     private PrintWriter out;
     private boolean working;
+    private final FileLogger logger = new FileLogger("client.log");
 
     public Client(){
         working = true;
@@ -23,9 +26,9 @@ public class Client implements Runnable{
         
         try {
             // Connect to the server
-            clientSocket = new Socket("172.20.83.214", 12345);
-            log("Connected to the server!");
-            log("type '/help' see the available commands !");
+            clientSocket = new Socket("127.0.0.1", 12345);
+            logger.log("Connected to the server!");
+            logger.log("type '/help' see the available commands !");
 
             in = new BufferedReader(new InputStreamReader(clientSocket.getInputStream()));
             out = new PrintWriter(clientSocket.getOutputStream(), true);
@@ -47,11 +50,11 @@ public class Client implements Runnable{
                     break;
                 }
             }
-            log("exiting");
+            logger.log("exiting");
             shutdown(); 
 
         } catch (IOException e) {
-            log("Connection failed!");
+            logger.log("Connection failed!");
         }
 
     }
@@ -62,7 +65,7 @@ public class Client implements Runnable{
 
             in.close();
             out.close();
-            log("disconnected from server");
+            logger.log("disconnected from server");
             if(!clientSocket.isClosed()){
                 clientSocket.close();
             }
@@ -100,16 +103,6 @@ public class Client implements Runnable{
         }
     
         
-    }
-
-    public void log(String message) {
-        String timestampedMessage = String.format("[%s] %s", java.time.LocalTime.now(), message);
-        System.out.println(timestampedMessage);
-        try (PrintWriter logWriter = new PrintWriter(new java.io.FileWriter("client.log", true))) {
-            logWriter.println(timestampedMessage);
-        } catch (IOException e) {
-            System.out.println("Failed to write to client log.");
-        }
     }
 
 

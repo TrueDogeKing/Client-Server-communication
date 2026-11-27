@@ -1,5 +1,8 @@
 package app;
 
+import app.util.FileLogger;
+import app.util.PasswordHasher;
+
 import javax.management.Notification;
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -18,6 +21,12 @@ import java.security.NoSuchAlgorithmException;
 public class Server implements Runnable{
 
     private ServerSocket server;
+
+    // Logger
+    private final FileLogger logger = new FileLogger("server.log");
+
+    // Password Hassher
+    private final PasswordHasher passwordUtils = new PasswordHasher();
 
     // Connected clinents
     private List<ConnectionHandler> connections;
@@ -43,13 +52,13 @@ public class Server implements Runnable{
                 while (working) {
                     String input = consoleReader.readLine();
                     if ("exit".equalsIgnoreCase(input)) {
-                        log("Server shutdown initiated via console");
+                        logger.log("Server shutdown initiated via console");
                         shutdown();
                         break;
                     }
                 }
             } catch (IOException e) {
-                log("Console listener error: " + e.getMessage());
+                logger.log("Console listener error: " + e.getMessage());
             }
         });
         consoleThread.setDaemon(true);
@@ -73,7 +82,7 @@ public class Server implements Runnable{
 
             // Setting server on port
             server = new ServerSocket(12345);
-            log("Server started on port 12345");
+            logger.log("Server started on port 12345");
             pool = Executors.newCachedThreadPool();
 
             // Start console listener for shutdown command
@@ -82,20 +91,20 @@ public class Server implements Runnable{
             while (working) {
                 // Server accept connections
                 Socket clientSocket = server.accept();
-        
+
                 // Adding connection
                 ConnectionHandler handler = new ConnectionHandler(clientSocket);
                 connections.add(handler);
                 pool.execute(handler);
             }
-                
-            
+
+
         } catch (IOException e) {
             shutdown();
         }
     }
-    
-    
+
+
     // Shutdown Server
     public void shutdown(){
         try {
@@ -107,7 +116,7 @@ public class Server implements Runnable{
 
             // If server stop working all connections will shutdown
             for (ConnectionHandler connection : connections){
-                log("Shutting down connection for: " + connection.nickName);
+                logger.log("Shutting down connection for: " + connection.nickName);
                 connection.shutdown();
             }
 
@@ -138,7 +147,7 @@ public class Server implements Runnable{
                 // Initializing in and out
                 out = new PrintWriter(clientSocket.getOutputStream(), true);
                 in = new BufferedReader(new InputStreamReader(clientSocket.getInputStream()));
-                
+
 
                 //out.println("Hello"); -> Sending information
                 //in.readLine(); -> Reciving information
@@ -150,7 +159,7 @@ public class Server implements Runnable{
 
 
 
-                log(nickName + " connected!");
+                logger.log(nickName + " connected!");
                 broadcast(nickName + " join to server!");
 
                 // Waiting for a new message
@@ -159,19 +168,19 @@ public class Server implements Runnable{
                 while ((message = in.readLine()) != null){
                     // Checking commands
                     if (message.startsWith("/nick")){
-                        log(nickName + " use commend /nick");
+                        logger.log(nickName + " use commend /nick");
                         changeNickName(message);
                     }else if(message.startsWith("/quit")){
-                        log(nickName + " use commend /quit");
+                        logger.log(nickName + " use commend /quit");
                         broadcast(nickName + " left the server!");
-                        log(nickName + " left the server!");
+                        logger.log(nickName + " left the server!");
                         shutdown();
                         break;
                     }else if(message.startsWith("/help")){
-                        log(nickName + " use commend /help");
+                        logger.log(nickName + " use commend /help");
                         helpCommand();
                     }else if (message.startsWith("/list")) {
-                        log(nickName + " use commend /list");
+                        logger.log(nickName + " use commend /list");
                         listUsers();
                     }else if (message.startsWith("/msg")) {
                         privateMessage(message);
@@ -180,7 +189,7 @@ public class Server implements Runnable{
                     }else{
                         // Server sending message to all users from nickName user
                         broadcast(nickName + ": " + message);
-                        log(nickName + " send message: " + message);
+                        logger.log(nickName + " send message: " + message);
                     }
                 }
 
@@ -207,7 +216,7 @@ public class Server implements Runnable{
                 out.close();
 
                 if(!clientSocket.isClosed()){
-                    log("Shutting down connection for: " + nickName);
+                    logger.log("Shutting down connection for: " + nickName);
                     clientSocket.close();
                 }
             } catch (IOException e) {
@@ -215,14 +224,14 @@ public class Server implements Runnable{
             }
         }
 
-        
+
 
 
         // Sending message
         public void sendMessage(String message){
             out.println(message);
         }
-        
+
 
         // Changing nickName
         private void changeNickName(String message){
@@ -237,7 +246,7 @@ public class Server implements Runnable{
 
                 if (updateNicknameInFile(nickName, newNick)) {
                     broadcast(nickName + " changed their nickname to " + newNick);
-                    log(nickName + " changed their nickname to " + newNick);
+                    logger.log(nickName + " changed their nickname to " + newNick);
                     sendMessage("You successfully changed your nickname to " + newNick);
                     nickName = newNick;
                 } else {
@@ -245,7 +254,7 @@ public class Server implements Runnable{
                 }
             } else {
                 sendMessage("Your input was bad. Usage: /nick <newNickname>");
-                log(nickName + " failed to change nickname!");
+                logger.log(nickName + " failed to change nickname!");
             }
         }
 
@@ -282,7 +291,7 @@ public class Server implements Runnable{
                 return true;
 
             } catch (IOException e) {
-                log("Error updating nickname in file: " + e.getMessage());
+                logger.log("Error updating nickname in file: " + e.getMessage());
                 return false;
             }
         }
@@ -300,7 +309,7 @@ public class Server implements Runnable{
 
             // Send message
             sendMessage(message.toString());
-            
+
         }
 
         private void UnreadMessages(){
@@ -311,7 +320,7 @@ public class Server implements Runnable{
                     sendMessage(" [Offline] " + msg);
                 }
                 offlineMessages.remove(nickName);
-                log("Delivered offline messages to " + nickName);
+                logger.log("Delivered offline messages to " + nickName);
             }
 
         }
@@ -328,14 +337,14 @@ public class Server implements Runnable{
             String privateMsg = messageSplit[2];
 
 
-            log(nickName + " sent private message to " + targetNick);
+            logger.log(nickName + " sent private message to " + targetNick);
 
             boolean found=false;
             for (ConnectionHandler connection : connections) {
                 if (connection.nickName.equals(targetNick)) {
                     connection.sendMessage("[PM from " + nickName + "] " + privateMsg);
                     this.sendMessage("[PM to " + targetNick + "] " + privateMsg);
-                    log(targetNick + " received private message from " + nickName);
+                    logger.log(targetNick + " received private message from " + nickName);
                     found=true;
                     break;
                 }
@@ -346,34 +355,13 @@ public class Server implements Runnable{
                 offlineMessages.putIfAbsent(targetNick, new java.util.ArrayList<>());
                 offlineMessages.get(targetNick).add("[PM from " + nickName + "] " + privateMsg);
                 this.sendMessage("User " + targetNick + " is offline. Message will be delivered when they return.");
-                log("Stored offline message for " + targetNick + " from " + nickName);
+                logger.log("Stored offline message for " + targetNick + " from " + nickName);
             }else if(!found){
                 this.sendMessage("User " + targetNick + " doesn't exist.");
             }
         }
 
-        public class PasswordUtils {
-
-            public String hashPassword(String password) {
-                try {
-                    MessageDigest md = MessageDigest.getInstance("SHA-256");
-                    byte[] hashBytes = md.digest(password.getBytes());
-                    StringBuilder sb = new StringBuilder();
-
-                    for (byte b : hashBytes) {
-                        sb.append(String.format("%02x", b)); // convert byte to hex
-                    }
-
-                    return sb.toString();
-                } catch (NoSuchAlgorithmException e) {
-                    throw new RuntimeException("Error hashing password", e);
-                }
-            }
-        }
-
-
         private void Registration() {
-            PasswordUtils passwordUtils=new PasswordUtils();
             while (true) {
                 try {
                     out.println("Welcome! Type 1 to [Login] or 2 to [Register]: ");
@@ -384,12 +372,12 @@ public class Server implements Runnable{
                         String username = in.readLine();
                         out.println("Enter password:");
                         String plainPassword = in.readLine();
-                        String hashedPassword = passwordUtils.hashPassword(plainPassword);
+                        String hashedPassword = passwordUtils.hash(plainPassword);
 
                         if (validateLogin(username, hashedPassword)) {
                             nickName = username;
                             out.println("Login successful! Welcome, " + nickName);
-                            log(nickName + " logged in.");
+                            logger.log(nickName + " logged in.");
                             break;
                         } else {
                             out.println("Login failed. Try again.");
@@ -400,12 +388,12 @@ public class Server implements Runnable{
                         String username = in.readLine();
                         out.println("Choose a password:");
                         String plainPassword = in.readLine();
-                        String hashedPassword = passwordUtils.hashPassword(plainPassword);
+                        String hashedPassword = passwordUtils.hash(plainPassword);
 
                         if (registerUser(username, hashedPassword)) {
                             nickName = username;
                             out.println("Registration successful! Welcome, " + nickName);
-                            log(nickName + " registered and joined.");
+                            logger.log(nickName + " registered and joined.");
                             break;
                         } else {
                             out.println("Username already exists. Try again.");
@@ -425,9 +413,6 @@ public class Server implements Runnable{
 
     }
 
-
-
-
     private boolean userExists(String username) {
         try (BufferedReader reader = new BufferedReader(new java.io.FileReader("users.txt"))) {
             String line;
@@ -436,7 +421,7 @@ public class Server implements Runnable{
                 if (parts[0].equals(username)) return true;
             }
         } catch (IOException e) {
-            log("Error checking if user exists.");
+            logger.log("Error checking if user exists.");
         }
         return false;
     }
@@ -448,7 +433,7 @@ public class Server implements Runnable{
             writer.println(username + ":" + password);
             return true;
         } catch (IOException e) {
-            log("Error registering user.");
+            logger.log("Error registering user.");
             return false;
         }
     }
@@ -463,26 +448,10 @@ public class Server implements Runnable{
                 }
             }
         } catch (IOException e) {
-            log("Error validating login.");
+            logger.log("Error validating login.");
         }
         return false;
     }
-
-
-
-
-
-    private void log(String message) {
-        String timestampedMessage = String.format("[%s] %s", java.time.LocalTime.now(), message);
-        System.out.println(timestampedMessage);
-        try (PrintWriter logWriter = new PrintWriter(new java.io.FileWriter("server.log", true))) {
-            logWriter.println(timestampedMessage);
-        } catch (IOException e) {
-            System.out.println("Failed to write to server log.");
-        }
-    }
-
-
 
     // Running server
     public static void main(String[] args) {
