@@ -60,17 +60,17 @@ public class Client implements Runnable{
     }
 
     public void shutdown(){
+        if (!working) return;
+        working = false;
         try {
-            working = false;
-
-            in.close();
-            out.close();
-            logger.log("disconnected from server");
-            if(!clientSocket.isClosed()){
+            logger.log("Disconnected from server");
+            if (in != null) in.close();
+            if (out != null) out.close();
+            if (clientSocket != null && !clientSocket.isClosed()) {
                 clientSocket.close();
             }
         } catch (IOException e) {
-            // Ingmoring exception
+            // Ignorujemy przy zamykaniu
         }
     }
 

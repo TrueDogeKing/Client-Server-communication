@@ -2,7 +2,10 @@ package app;
 
 import app.command.*;
 import app.command.interfaceCommand.ChatCommand;
+import app.mediator.ChatRoom;
+import app.mediator.interfaceMediator.ChatMediator;
 import app.repository.iterface.UserRepository;
+import app.service.AuthService;
 import app.util.FileLogger;
 import app.util.PasswordHasher;
 import lombok.Getter;
@@ -28,11 +31,7 @@ public class Server implements Runnable{
     private final FileLogger logger = new FileLogger("server.log");
     // Password Hassher
     private final PasswordHasher passwordUtils = new PasswordHasher();
-    // Connected clinents
-    @Getter
-    private List<ConnectionHandler> connections;
     // Offline users
-    @Getter
     private java.util.Map<String, List<String>> offlineMessages = new java.util.concurrent.ConcurrentHashMap<>();
     // User Repository
     private final UserRepository userRepository;
@@ -40,15 +39,24 @@ public class Server implements Runnable{
     private boolean working;
     // Thread pool of connections
     private ExecutorService pool;
+    private ChatRoom chatRoom;
+    private final AuthService authService;
+    private final Map<String, ChatCommand> commands = new HashMap<>();
 
     public Server() {
         this(new app.repository.FileUserRepository("users.txt", new FileLogger("server.log")));
     }
 
     public Server(UserRepository userRepository){
-        connections = new CopyOnWriteArrayList<>();
-        working = true;
+        this.working = true;
         this.userRepository = userRepository;
+        this.chatRoom = new ChatRoom(userRepository, logger);
+        this.authService = new AuthService(userRepository, passwordUtils, logger);
+        commands.put("/nick", new NickCommand(userRepository));
+        commands.put("/quit", new ShutdownCommand());
+        commands.put("/help", new HelpCommand());
+        commands.put("/list", new ListUsersCommand());
+        commands.put("/msg", new PrivateMessageCommand());
     }
 
     private void startConsoleListener() {
@@ -70,15 +78,6 @@ public class Server implements Runnable{
         consoleThread.start();
     }
 
-    // Sending message to all connections
-    public void broadcast(String message){
-        for(ConnectionHandler connection : connections){
-            if(connection != null){
-                connection.sendMessage(message);
-            }
-        }
-    }
-
     @Override
     public void run() {
         try {
@@ -95,8 +94,8 @@ public class Server implements Runnable{
                 Socket clientSocket = server.accept();
 
                 // Adding connection
-                ConnectionHandler handler = new ConnectionHandler(clientSocket);
-                connections.add(handler);
+                ConnectionHandler handler = new ConnectionHandler(clientSocket, authService, commands);
+                chatRoom.registerClient(handler);
                 pool.execute(handler);
             }
         } catch (IOException e) {
@@ -106,19 +105,20 @@ public class Server implements Runnable{
 
     // Shutdown Server
     public void shutdown(){
+        working = false;
         try {
-            working = false;
-            pool.shutdown();
-            if(!server.isClosed()){
+            if (chatRoom != null) {
+                chatRoom.shutdownAllClients();
+            }
+            if (pool != null && !pool.isShutdown()) {
+                pool.shutdownNow(); // przerywa wątki oczekujące na readLine()
+            }
+            if (server != null && !server.isClosed()) {
                 server.close();
             }
-            // If server stop working all connections will shutdown
-            for (ConnectionHandler connection : connections){
-                logger.log("Shutting down connection for: " + connection.nickName);
-                connection.shutdown();
-            }
+            logger.log("Server stopped.");
         } catch (IOException e) {
-            // Ingmoring exception
+            logger.log("Error during server shutdown: " + e.getMessage());
         }
     }
 
@@ -132,67 +132,79 @@ public class Server implements Runnable{
         // User nickName
         @Getter
         @Setter
-        private String nickName;private final Map<String, ChatCommand> commands = new HashMap<>();
+        private String nickName;
+        private volatile boolean connected = true;
+        private final Map<String, ChatCommand> commands;
+        private final AuthService authService;
 
-        public ConnectionHandler(Socket clientSocket) {
+        public ConnectionHandler(Socket clientSocket, AuthService authService, Map<String, ChatCommand> commands) {
             this.clientSocket = clientSocket;
-            commands.put("/nick", new NickCommand(userRepository));
-            commands.put("/quit", new ShutdownCommand());
-            commands.put("/help", new HelpCommand());
-            commands.put("/list", new ListUsersCommand());
-            commands.put("/msg", new PrivateMessageCommand(userRepository));
+            this.authService = authService;
+            this.commands = commands;
         }
 
         @Override
         public void run(){
             try {
-                // Initializing in and out
                 out = new PrintWriter(clientSocket.getOutputStream(), true);
                 in = new BufferedReader(new InputStreamReader(clientSocket.getInputStream()));
 
-                // server entry login or register
-                Registration();
-                UnreadMessages();
+                // Delegacja odpowiedzialności autoryzacji do AuthService
+                nickName = authService.authenticate(in, out);
+                if (nickName == null) {
+                    shutdown();
+                    return;
+                }
 
+                chatRoom.deliverOfflineMessages(this);
                 logger.log(nickName + " connected!");
-                broadcast(nickName + " join to server!");
+                chatRoom.broadcast(nickName + " joined the server!");
 
-                // Waiting for a new message
                 String message;
-                // Proccesing when message is not null
-                while ((message = in.readLine()) != null) {
-                    if (message.startsWith("/")) {
-                        String[] parts = message.split(" ", 2);
-                        ChatCommand command = commands.get(parts[0]);
-                        if (command != null) {
-                            command.execute(this, parts.length > 1 ? parts[1] : "");
-                            if ("/quit".equals(parts[0])) break;
-                        } else {
-                            sendMessage("unknown command");
-                        }
-                    } else {
-                        broadcast(nickName + ": " + message);
-                        logger.log(nickName + " send message: " + message);
-                    }
+                while (connected && (message = in.readLine()) != null) {
+                    handleIncomingMessage(message);
                 }
             } catch (IOException e) {
+                logger.log("Connection lost with " + nickName);
+            } finally {
                 shutdown();
             }
         }
 
-        public void shutdown(){
-            sendMessage("quit");
-            try {
-                connections.remove(this);
-                if (in != null) in.close();
-                if (out != null) out.close();
+        private void handleIncomingMessage(String message) {
+            if (message.startsWith("/")) {
+                String[] parts = message.split(" ", 2);
+                ChatCommand command = commands.get(parts[0]);
+                if (command != null) {
+                    command.execute(this, parts.length > 1 ? parts[1] : "");
+                } else {
+                    sendMessage("Unknown command. Type /help for available commands.");
+                }
+            } else {
+                chatRoom.broadcast(nickName + ": " + message);
+                logger.log(nickName + " sent message: " + message);
+            }
+        }
 
+        public void shutdown(){
+            if (!connected) return;
+            connected = false;
+
+            try {
+                chatRoom.removeClient(this);
+                if (out != null) {
+                    sendMessage("quit");
+                    out.close();
+                }
+                if (in != null) {
+                    in.close();
+                }
                 if (clientSocket != null && !clientSocket.isClosed()) {
                     logger.log("Shutting down connection for: " + nickName);
                     clientSocket.close();
                 }
             } catch (IOException e) {
-                // Ignoring exception
+                logger.log("Error closing connection for " + nickName + ": " + e.getMessage());
             }
         }
 
@@ -201,74 +213,12 @@ public class Server implements Runnable{
             out.println(message);
         }
 
-        private void UnreadMessages(){
-            sendMessage("Unread messages:");
-            if (offlineMessages.containsKey(nickName)) {
-                List<String> pending = offlineMessages.get(nickName);
-                for (String msg : pending) {
-                    sendMessage(" [Offline] " + msg);
-                }
-                offlineMessages.remove(nickName);
-                logger.log("Delivered offline messages to " + nickName);
-            }
-
-        }
-
-        private void Registration() {
-            while (true) {
-                try {
-                    out.println("Welcome! Type 1 to [Login] or 2 to [Register]: ");
-                    String choice = in.readLine();
-
-                    if ("1".equals(choice)) {
-                        out.println("Enter username:");
-                        String username = in.readLine();
-                        out.println("Enter password:");
-                        String plainPassword = in.readLine();
-                        String hashedPassword = passwordUtils.hash(plainPassword);
-
-                        if (userRepository.validateLogin(username, hashedPassword)) {
-                            nickName = username;
-                            out.println("Login successful! Welcome, " + nickName);
-                            logger.log(nickName + " logged in.");
-                            break;
-                        } else {
-                            out.println("Login failed. Try again.");
-                        }
-
-                    } else if ("2".equals(choice)) {
-                        out.println("Choose a username:");
-                        String username = in.readLine();
-                        out.println("Choose a password:");
-                        String plainPassword = in.readLine();
-                        String hashedPassword = passwordUtils.hash(plainPassword);
-
-                        if (userRepository.registerUser(username, hashedPassword)) {
-                            nickName = username;
-                            out.println("Registration successful! Welcome, " + nickName);
-                            logger.log(nickName + " registered and joined.");
-                            break;
-                        } else {
-                            out.println("Username already exists. Try again.");
-                        }
-
-                    } else {
-                        out.println("Invalid choice. Type 1 to [Login] or 2 to [Register].");
-                    }
-                } catch (IOException e) {
-                    throw new RuntimeException(e);
-                }
-
-            }
-
-        }
-
         public FileLogger getLogger() {
             return logger;
         }
 
-        public Server getServer() {
-            return Server.this;
+        public ChatMediator getChatMediator(){
+            return chatRoom;
         }
     }
 

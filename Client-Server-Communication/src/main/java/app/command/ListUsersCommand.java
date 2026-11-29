@@ -9,11 +9,9 @@ public class ListUsersCommand implements ChatCommand {
         sender.getLogger().log(sender.getNickName() + " use command /list");
 
         StringBuilder message = new StringBuilder("Online users: ");
-        for (Server.ConnectionHandler connection : sender.getServer().getConnections()) {
-            message.append("\n").append(connection.getNickName());
+        for (String nick : sender.getChatMediator().getOnlineUsers()) {
+            message.append("\n").append(nick);
         }
-
-        // Send message
         sender.sendMessage(message.toString());
     }
 }

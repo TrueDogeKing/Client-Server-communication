@@ -44,7 +44,7 @@ public class FileUserRepository implements UserRepository {
     }
 
     @Override
-    public boolean validateLogin(String username, String hashedPassword) {
+    public synchronized boolean validateLogin(String username, String hashedPassword) {
         try (BufferedReader reader = new BufferedReader(new java.io.FileReader(filePath))) {
             String line;
             while ((line = reader.readLine()) != null) {
@@ -60,7 +60,7 @@ public class FileUserRepository implements UserRepository {
     }
 
     @Override
-    public boolean updateUsername(String oldUsername, String newUsername) {
+    public synchronized boolean updateUsername(String oldUsername, String newUsername) {
         try {
             java.io.File file = new java.io.File(filePath);
             java.util.List<String> lines = new java.util.ArrayList<>();

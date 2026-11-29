@@ -21,3 +21,17 @@
 [12:38:28.589634] jakub2 changed their nickname to jakub
 [12:38:37.722534] jakub sent private message to kuba
 [12:38:54.180763] jakub send message: exit
+[15:28:37.332775] Server started on port 12345
+[15:28:54.731377] kuba authenticated.
+[15:28:54.732625] kuba connected!
+[15:28:57.119314] kuba sent message: hi
+[15:29:02.907563] kuba use command /help
+[15:29:13.869014] kuba use command /list
+[15:32:33.179255] Server started on port 12345
+[15:32:47.674276] jakub authenticated.
+[15:32:47.675293] jakub connected!
+[15:32:54.886637] kuba authenticated.
+[15:32:54.887544] kuba connected!
+[15:32:58.197295] kuba use command /list
+[15:33:06.861326] kuba sent private message to jakub
+[15:33:06.862385] jakub received private message from kuba

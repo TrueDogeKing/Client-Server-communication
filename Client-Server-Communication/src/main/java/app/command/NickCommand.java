@@ -32,7 +32,7 @@ public class NickCommand implements ChatCommand {
 
         // zmiana nicku
         if (userRepository.updateUsername(oldNick, newNick)) {
-            sender.getServer().broadcast(oldNick + " changed their nickname to " + newNick);
+            sender.getChatMediator().broadcast(oldNick + " changed their nickname to " + newNick);
             sender.getLogger().log(oldNick + " changed their nickname to " + newNick);
             sender.sendMessage("You successfully changed your nickname to " + newNick);
             sender.setNickName(newNick);
