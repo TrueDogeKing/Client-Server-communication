@@ -1,46 +1,43 @@
 package app;
 
-import app.repository.UserRepository;
+import app.command.*;
+import app.command.interfaceCommand.ChatCommand;
+import app.repository.iterface.UserRepository;
 import app.util.FileLogger;
 import app.util.PasswordHasher;
+import lombok.Getter;
+import lombok.Setter;
 
-import javax.management.Notification;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.PrintWriter;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
-
 public class Server implements Runnable{
 
     private ServerSocket server;
-
     // Logger
     private final FileLogger logger = new FileLogger("server.log");
-
     // Password Hassher
     private final PasswordHasher passwordUtils = new PasswordHasher();
-
     // Connected clinents
+    @Getter
     private List<ConnectionHandler> connections;
-
     // Offline users
+    @Getter
     private java.util.Map<String, List<String>> offlineMessages = new java.util.concurrent.ConcurrentHashMap<>();
-
     // User Repository
     private final UserRepository userRepository;
-
     // Working server
     private boolean working;
-
     // Thread pool of connections
     private ExecutorService pool;
 
@@ -107,7 +104,6 @@ public class Server implements Runnable{
         }
     }
 
-
     // Shutdown Server
     public void shutdown(){
         try {
@@ -116,32 +112,35 @@ public class Server implements Runnable{
             if(!server.isClosed()){
                 server.close();
             }
-
             // If server stop working all connections will shutdown
             for (ConnectionHandler connection : connections){
                 logger.log("Shutting down connection for: " + connection.nickName);
                 connection.shutdown();
             }
-
         } catch (IOException e) {
             // Ingmoring exception
         }
     }
 
-    // Inner Class that hanle connections
-    class ConnectionHandler implements Runnable{
-
+    // Public Inner Class that hanle connections
+    public class ConnectionHandler implements Runnable{
         private Socket clientSocket;
         // Getting information
         private BufferedReader in;
         // Sending information
         private PrintWriter out;
-
         // User nickName
-        private String nickName;
+        @Getter
+        @Setter
+        private String nickName;private final Map<String, ChatCommand> commands = new HashMap<>();
 
-        public ConnectionHandler(Socket clientSocket){
+        public ConnectionHandler(Socket clientSocket) {
             this.clientSocket = clientSocket;
+            commands.put("/nick", new NickCommand(userRepository));
+            commands.put("/quit", new ShutdownCommand());
+            commands.put("/help", new HelpCommand());
+            commands.put("/list", new ListUsersCommand());
+            commands.put("/msg", new PrivateMessageCommand(userRepository));
         }
 
         @Override
@@ -151,16 +150,9 @@ public class Server implements Runnable{
                 out = new PrintWriter(clientSocket.getOutputStream(), true);
                 in = new BufferedReader(new InputStreamReader(clientSocket.getInputStream()));
 
-
-                //out.println("Hello"); -> Sending information
-                //in.readLine(); -> Reciving information
-
                 // server entry login or register
                 Registration();
                 UnreadMessages();
-
-
-
 
                 logger.log(nickName + " connected!");
                 broadcast(nickName + " join to server!");
@@ -168,111 +160,45 @@ public class Server implements Runnable{
                 // Waiting for a new message
                 String message;
                 // Proccesing when message is not null
-                while ((message = in.readLine()) != null){
-                    // Checking commands
-                    if (message.startsWith("/nick")){
-                        logger.log(nickName + " use commend /nick");
-                        changeNickName(message);
-                    }else if(message.startsWith("/quit")){
-                        logger.log(nickName + " use commend /quit");
-                        broadcast(nickName + " left the server!");
-                        logger.log(nickName + " left the server!");
-                        shutdown();
-                        break;
-                    }else if(message.startsWith("/help")){
-                        logger.log(nickName + " use commend /help");
-                        helpCommand();
-                    }else if (message.startsWith("/list")) {
-                        logger.log(nickName + " use commend /list");
-                        listUsers();
-                    }else if (message.startsWith("/msg")) {
-                        privateMessage(message);
-                    }else if(message.startsWith("/")) {
-                        sendMessage("unknown command");
-                    }else{
-                        // Server sending message to all users from nickName user
+                while ((message = in.readLine()) != null) {
+                    if (message.startsWith("/")) {
+                        String[] parts = message.split(" ", 2);
+                        ChatCommand command = commands.get(parts[0]);
+                        if (command != null) {
+                            command.execute(this, parts.length > 1 ? parts[1] : "");
+                            if ("/quit".equals(parts[0])) break;
+                        } else {
+                            sendMessage("unknown command");
+                        }
+                    } else {
                         broadcast(nickName + ": " + message);
                         logger.log(nickName + " send message: " + message);
                     }
                 }
-
             } catch (IOException e) {
                 shutdown();
             }
         }
-        public void helpCommand(){
-            sendMessage("Available commands:");
-            sendMessage(" /nick <newNickname> - Change your nickname.");
-            sendMessage(" /quit - Quit the chat and disconnect from the server.");
-            sendMessage(" /help - Show this help message.");
-            sendMessage(" /list - Show list of online users.");
-            sendMessage(" /msg <nickname> <message> - Send a private message to a specific user.");
 
-        }
-
-        private void shutdown(){
-
+        public void shutdown(){
             sendMessage("quit");
             try {
                 connections.remove(this);
-                in.close();
-                out.close();
+                if (in != null) in.close();
+                if (out != null) out.close();
 
-                if(!clientSocket.isClosed()){
+                if (clientSocket != null && !clientSocket.isClosed()) {
                     logger.log("Shutting down connection for: " + nickName);
                     clientSocket.close();
                 }
             } catch (IOException e) {
-                // Ingmoring exception
+                // Ignoring exception
             }
         }
-
-
-
 
         // Sending message
         public void sendMessage(String message){
             out.println(message);
-        }
-
-
-        // Changing nickName
-        private void changeNickName(String message){
-            String[] messageSplit = message.split(" ", 2);
-            if (messageSplit.length == 2){
-                String newNick = messageSplit[1];
-
-                if (userRepository.userExists(newNick)) {
-                    sendMessage("This nickname is already taken.");
-                    return;
-                }
-
-                if (userRepository.updateUsername(nickName, newNick)) {
-                    broadcast(nickName + " changed their nickname to " + newNick);
-                    logger.log(nickName + " changed their nickname to " + newNick);
-                    sendMessage("You successfully changed your nickname to " + newNick);
-                    nickName = newNick;
-                } else {
-                    sendMessage("Failed to change nickname.");
-                }
-            } else {
-                sendMessage("Your input was bad. Usage: /nick <newNickname>");
-                logger.log(nickName + " failed to change nickname!");
-            }
-        }
-
-        private void listUsers(){
-            // Start building message
-            StringBuilder message = new StringBuilder();
-
-            message.append("Online users: ");
-            for (ConnectionHandler connection : connections) {
-                message.append("\n").append(connection.nickName);
-            }
-
-            // Send message
-            sendMessage(message.toString());
-
         }
 
         private void UnreadMessages(){
@@ -286,42 +212,6 @@ public class Server implements Runnable{
                 logger.log("Delivered offline messages to " + nickName);
             }
 
-        }
-
-        private void privateMessage(String message) {
-            String[] messageSplit = message.split(" ", 3);
-
-            if (messageSplit.length < 3) {
-                sendMessage("Invalid command. Use: /msg <username> <message>");
-                return;
-            }
-
-            String targetNick = messageSplit[1];
-            String privateMsg = messageSplit[2];
-
-
-            logger.log(nickName + " sent private message to " + targetNick);
-
-            boolean found=false;
-            for (ConnectionHandler connection : connections) {
-                if (connection.nickName.equals(targetNick)) {
-                    connection.sendMessage("[PM from " + nickName + "] " + privateMsg);
-                    this.sendMessage("[PM to " + targetNick + "] " + privateMsg);
-                    logger.log(targetNick + " received private message from " + nickName);
-                    found=true;
-                    break;
-                }
-            }
-
-            if (userRepository.userExists(targetNick) && !found) {
-                // User is offline, store message
-                offlineMessages.putIfAbsent(targetNick, new java.util.ArrayList<>());
-                offlineMessages.get(targetNick).add("[PM from " + nickName + "] " + privateMsg);
-                this.sendMessage("User " + targetNick + " is offline. Message will be delivered when they return.");
-                logger.log("Stored offline message for " + targetNick + " from " + nickName);
-            }else if(!found){
-                this.sendMessage("User " + targetNick + " doesn't exist.");
-            }
         }
 
         private void Registration() {
@@ -369,15 +259,18 @@ public class Server implements Runnable{
                     throw new RuntimeException(e);
                 }
 
-
             }
 
         }
 
+        public FileLogger getLogger() {
+            return logger;
+        }
+
+        public Server getServer() {
+            return Server.this;
+        }
     }
-
-
-
 
     // Running server
     public static void main(String[] args) {

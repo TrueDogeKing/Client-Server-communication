@@ -1,4 +1,4 @@
-package app.repository;
+package app.repository.iterface;
 
 public interface UserRepository {
     boolean userExists(String username);

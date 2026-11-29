@@ -11,3 +11,13 @@
 [12:52:01.493739] jakub logged in.
 [12:52:01.494696] jakub connected!
 [12:52:03.350787] jakub send message: hi
+[12:37:41.466189] Server started on port 12345
+[12:37:56.350867] jakub logged in.
+[12:37:56.351725] jakub connected!
+[12:38:07.715164] jakub send message: hi
+[12:38:14.855786] jakub use command /nick
+[12:38:14.858592] jakub changed their nickname to jakub2
+[12:38:28.587683] jakub2 use command /nick
+[12:38:28.589634] jakub2 changed their nickname to jakub
+[12:38:37.722534] jakub sent private message to kuba
+[12:38:54.180763] jakub send message: exit

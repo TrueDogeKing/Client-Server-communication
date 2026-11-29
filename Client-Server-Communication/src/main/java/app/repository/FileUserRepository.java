@@ -1,12 +1,13 @@
 package app.repository;
 
+import app.repository.iterface.UserRepository;
 import app.util.FileLogger;
 
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.PrintWriter;
 
-public class FileUserRepository implements UserRepository{
+public class FileUserRepository implements UserRepository {
     private final String filePath;
     private final FileLogger logger;
 
